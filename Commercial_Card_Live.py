@@ -2,6 +2,7 @@ import json
 import os
 from datetime import date, datetime
 from decimal import Decimal
+
 import gspread
 import psycopg2
 from dotenv import load_dotenv
@@ -16,14 +17,14 @@ RS_USER = os.getenv("RS_USER")
 RS_PASSWORD = os.getenv("RS_PASSWORD")
 SHEET_ID = os.getenv("SHEET_ID")
 KEY_FILE = os.getenv("KEY_FILE")
-OUTPUT_TAB = os.getenv("TAB_NAME_E", "Payment_Freq_Splits")
+OUTPUT_TAB = os.getenv("TAB_NAME_E") or "CC_RealTime_JOB"
 
 QUERY = """
 SELECT
     id,
     rulename,
     updatedat,
-    whenoutputs::text AS whenoutputs_json
+    COALESCE(JSON_SERIALIZE(whenoutputs), whenoutputs::text) AS whenoutputs_json
 FROM bifrost.rule_expression
 WHERE ruleentitytype IS NOT NULL
   AND ruleentitytype."label"::text = 'Commercial Card Config'
@@ -32,6 +33,24 @@ WHERE ruleentitytype IS NOT NULL
   AND whenoutputs IS NOT NULL
 ORDER BY updatedat DESC NULLS LAST;
 """
+
+
+def parse_json_loose(raw):
+    if raw is None:
+        return None
+    val = raw
+    for _ in range(2):
+        if isinstance(val, str):
+            val = val.strip()
+            if not val or val.lower() == "null":
+                return None
+            try:
+                val = json.loads(val)
+            except (json.JSONDecodeError, TypeError):
+                return None
+        else:
+            break
+    return val
 
 
 def parse_positive_number(val):
@@ -55,14 +74,7 @@ def extract_labels(items):
 
 
 def get_allowed_freq_splits(whenoutputs_raw):
-    if not whenoutputs_raw:
-        return []
-
-    try:
-        data = json.loads(whenoutputs_raw) if isinstance(whenoutputs_raw, str) else whenoutputs_raw
-    except (json.JSONDecodeError, TypeError):
-        return []
-
+    data = parse_json_loose(whenoutputs_raw)
     if not isinstance(data, list):
         return []
 
@@ -78,7 +90,8 @@ def get_allowed_freq_splits(whenoutputs_raw):
         for out_item in outputs:
             if not isinstance(out_item, dict):
                 continue
-            if out_item.get("outputEntityName") != "Allowed Payment Frequency":
+            entity_name = str(out_item.get("outputEntityName") or "").strip().lower()
+            if entity_name != "allowed payment frequency":
                 continue
 
             branches = out_item.get("values") or []
@@ -97,7 +110,7 @@ def get_allowed_freq_splits(whenoutputs_raw):
                 for field in branch:
                     if not isinstance(field, dict):
                         continue
-                    left = field.get("left")
+                    left = str(field.get("left") or "").strip()
                     right = field.get("right") or []
                     without_right = field.get("withoutLabelValueRight") or []
 
@@ -143,11 +156,12 @@ conn = psycopg2.connect(
     user=RS_USER,
     password=RS_PASSWORD,
 )
-cur = conn.cursor()
-cur.execute(QUERY)
-rows = cur.fetchall()
-cur.close()
-conn.close()
+try:
+    with conn.cursor() as cur:
+        cur.execute(QUERY)
+        rows = cur.fetchall()
+finally:
+    conn.close()
 
 # Keep latest updatedat per distinct rulename (rows ordered by updatedat DESC)
 seen_names = set()
@@ -197,6 +211,9 @@ except gspread.WorksheetNotFound:
     worksheet = spreadsheet.add_worksheet(title=OUTPUT_TAB, rows=100, cols=20)
 
 worksheet.clear()
-worksheet.update([headers] + export_rows)
+if export_rows:
+    worksheet.update([headers] + export_rows)
+else:
+    worksheet.update([headers])
 
 print(f"Exported {len(export_rows)} split rows to tab '{OUTPUT_TAB}'.")

@@ -17,8 +17,8 @@ RS_DBNAME = os.getenv("RS_DBNAME")
 RS_USER = os.getenv("RS_USER")
 RS_PASSWORD = os.getenv("RS_PASSWORD")
 SHEET_ID = os.getenv("SHEET_ID")
-OUTPUT_TAB = os.getenv("OUTPUT_TAB")
 KEY_FILE = os.getenv("KEY_FILE")
+OUTPUT_TAB = os.getenv("TAB_NAME_B") # ResidenceList_RealTime_JOB
 
 # ===== SQL QUERY =====
 QUERY = """
@@ -86,7 +86,7 @@ scopes = ["https://www.googleapis.com/auth/spreadsheets",
           "https://www.googleapis.com/auth/drive"]
 creds = Credentials.from_service_account_file(KEY_FILE, scopes=scopes)
 client = gspread.authorize(creds)
-sheet = client.open_by_key(SHEET_ID).worksheet(TAB_NAME_B)  # ResidenceList_RealTime_JOB
+sheet = client.open_by_key(SHEET_ID).worksheet(OUTPUT_TAB)  # ResidenceList_RealTime_JOB
 
 # ===== WRITE TO SHEET =====
 sheet.clear()
