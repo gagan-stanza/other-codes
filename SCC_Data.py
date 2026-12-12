@@ -18,13 +18,11 @@ RS_USER = os.getenv("RS_USER")
 RS_PASSWORD = os.getenv("RS_PASSWORD")
 SHEET_ID = os.getenv("SHEET_ID")
 TAB_NAME_A = os.getenv("TAB_NAME_A")  # SCC_RealTime_JOB
-TAB_NAME_B = os.getenv("TAB_NAME_B")  # ResidenceList_RealTime_JOB
-TAB_NAME_C = os.getenv("TAB_NAME_C")  # LiveBookings_RealTime_JOB
 KEY_FILE = os.getenv("KEY_FILE")
 
 # ===== SQL QUERY =====
 QUERY = """
-WITH active_scc AS (
+WITH latest_scc AS (
     SELECT
         id,
         name,
@@ -35,22 +33,11 @@ WITH active_scc AS (
         locationtype,
         location,
         bookingtype,
-        updatedat
-    FROM bifrost.sales_command_center
-    WHERE entitytypeenum = 'ACTIVE'
-),
-location_dedup AS (
-    SELECT
-        *,
-        ROW_NUMBER() OVER (PARTITION BY location ORDER BY updatedat DESC) AS rn_location
-    FROM active_scc
-),
-name_dedup AS (
-    SELECT
-        *,
+        entitytypeenum,
+        updatedat,
         ROW_NUMBER() OVER (PARTITION BY name ORDER BY updatedat DESC) AS rn_name
-    FROM location_dedup
-    WHERE rn_location = 1
+    FROM stanza.inception_transaction_prod_sales_command_center_prod
+    WHERE entitytypeenum = 'ACTIVE'
 )
 SELECT
     id AS "uuid",
@@ -61,8 +48,9 @@ SELECT
     coachingdistributionpercentage AS "coaching%",
     locationtype[0].label::text AS "location_type",
     location AS "location_name",
-    bookingtype AS "booking_type"
-FROM name_dedup
+    bookingtype AS "booking_type",
+    entitytypeenum AS "status"
+FROM latest_scc
 WHERE rn_name = 1;
 """
 
@@ -128,7 +116,7 @@ def serialize_value(value):
         val = float(value)
         return "" if (math.isnan(val) or math.isinf(val)) else val
     if isinstance(value, float):
-        return "" if (math.isnan(value) or math.isinf(value)) else value
+        return "" if (math.isnan(val) or math.isinf(val)) else value
     if isinstance(value, (dict, list)):
         return json.dumps(value)
     return value
@@ -136,64 +124,13 @@ def serialize_value(value):
 
 location_name_index = headers.index('location_name')
 booking_type_index = headers.index('booking_type')
-
-EXCLUDE_SCC_NAMES_City = {
-    'Bangalore',
-    'Delhi',
-    'Gujarat - All MMs'
-}
-
-EXCLUDE_SCC_NAMES_MM = {
-    'Anik 17 nov',
-    'Aziznagar Gandi Maisamma Narsingi',
-    'Gandhinagar',
-    'Gota and Navrangpura',
-    'Himayatnagar Ameerpet',
-    'Indore - Geeta Bhawan & Bhawar Kua',
-    'KA2',
-    'Karve Nagar Wakad',
-    'Kochi Kakkanad',
-    'Kota',
-    'Loni Kalbhor Wagholi Kothrud',
-    'MH: Suits',
-    'Mogilev House',
-    'Phase 1 Live - Suits',
-    'Senapati Bapat Road Shivajinagar',
-    'Vadgaon Akurdi',
-    'Vastrapur & Thaltej and Bopal & Shilaj',
-    'Kukatpally'
-}
-
-EXCLUDE_SCC_NAMES_Residence = {
-    'Avinashi road (Property)',
-    'Avinashi road (Property) ',
-    'Boston House',
-    'Burbank House',
-    'Canberra House',
-    'Cordoba & Granada',
-    'Evanston House',
-    'Giza & Kenitra',
-    'IND',
-    'koramangala hybrid',
-    'Kormangala WP',
-    'Mogilev House',
-    'Ripon & Manisa',
-    'Shanghai : No AMC ',
-    'Shanghai House',
-    'Suits: No AMC Property Level',
-    'Vijay Nagar (Less Mahalaxmi Main)',
-    'Vijay Nagar (Mahalaxmi)'
-}
-
-EXCLUDE_SCC_NAMES = EXCLUDE_SCC_NAMES_City | EXCLUDE_SCC_NAMES_MM | EXCLUDE_SCC_NAMES_Residence
-
-name_index = headers.index('scc_name')
-rows = [row for row in rows if row[name_index] not in EXCLUDE_SCC_NAMES]
+status_index = headers.index('status')
 
 # ===== EXTRACT LABELS FROM JSON ARRAYS =====
 processed_rows = []
 for row in rows:
     row_list = list(row)
+    status_value = row_list[status_index]
     row_list[location_name_index] = extract_labels_from_json(row_list[location_name_index])
     booking_labels = extract_label_list(row_list[booking_type_index])
     row_list[booking_type_index] = ', '.join(booking_labels)
@@ -212,20 +149,25 @@ for row in rows:
         working_professional_value,
         hydra_value,
         coaching_value,
+        status_value,
     ]
 
-    location_parts = [part.strip() for part in row_list[location_name_index].split(',') if part.strip()]
+    # Remove 'status' from its original position so it lands in the last column
+    base_values = [val for idx, val in enumerate(row_list) if idx != status_index]
+
+    location_parts = [part.strip() for part in base_values[location_name_index].split(',') if part.strip()]
     if not location_parts:
         location_parts = ['']
 
     for location_value in location_parts:
-        expanded_row = list(row_list)
+        expanded_row = list(base_values)
         expanded_row[location_name_index] = location_value
         expanded_row.extend(final_values)
         processed_rows.append(tuple(serialize_value(v) for v in expanded_row))
 
 rows = processed_rows
-headers.extend(['S21', 'Scholar', 'Working Professional', 'Hydra', 'Coaching'])
+headers = [h for idx, h in enumerate(headers) if idx != status_index]
+headers.extend(['S21', 'Scholar', 'Working Professional', 'Hydra', 'Coaching', 'status'])
 
 # ===== CONNECT TO GOOGLE SHEET =====
 scopes = ["https://www.googleapis.com/auth/spreadsheets",
