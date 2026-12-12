@@ -17,9 +17,7 @@ RS_DBNAME = os.getenv("RS_DBNAME")
 RS_USER = os.getenv("RS_USER")
 RS_PASSWORD = os.getenv("RS_PASSWORD")
 SHEET_ID = os.getenv("SHEET_ID")
-TAB_NAME_A = os.getenv("TAB_NAME_A")  # SCC_RealTime_JOB
-TAB_NAME_B = os.getenv("TAB_NAME_B")  # ResidenceList_RealTime_JOB
-TAB_NAME_C = os.getenv("TAB_NAME_C")  # LiveBookings_RealTime_JOB
+OUTPUT_TAB = os.getenv("OUTPUT_TAB")
 KEY_FILE = os.getenv("KEY_FILE")
 
 # ===== SQL QUERY =====
