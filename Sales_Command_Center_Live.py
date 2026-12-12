@@ -19,8 +19,8 @@ RS_DBNAME = os.getenv("RS_DBNAME")
 RS_USER = os.getenv("RS_USER")
 RS_PASSWORD = os.getenv("RS_PASSWORD")
 SHEET_ID = os.getenv("SHEET_ID")
-OUTPUT_TAB = os.getenv("TAB_NAME_A")  # SCC_RealTime_JOB
 KEY_FILE = os.getenv("KEY_FILE")
+OUTPUT_TAB = os.getenv("TAB_NAME_A")  # SCC_RealTime_JOB
 
 # ===== SQL QUERIES =====
 SCC_QUERY = """
