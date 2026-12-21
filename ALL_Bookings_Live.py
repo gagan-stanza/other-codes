@@ -1,12 +1,13 @@
-﻿import psycopg2
-import gspread
-from google.oauth2.service_account import Credentials
-from dotenv import load_dotenv
-import os
-import json
+﻿import json
 import math
+import os
 from datetime import date, datetime
 from decimal import Decimal
+
+import gspread
+import psycopg2
+from dotenv import load_dotenv
+from google.oauth2.service_account import Credentials
 
 # ===== LOAD CONFIG =====
 load_dotenv()
@@ -18,7 +19,9 @@ RS_USER = os.getenv("RS_USER")
 RS_PASSWORD = os.getenv("RS_PASSWORD")
 SHEET_ID = os.getenv("SHEET_ID")
 KEY_FILE = os.getenv("KEY_FILE")
-OUTPUT_TAB = os.getenv("TAB_NAME_C")    # LiveBookings_RealTime_JOB
+OUTPUT_TAB = os.getenv("TAB_NAME_C")  # LiveBookings_RealTime_JOB
+
+MAX_COLS = 41  # A through AO
 
 # ===== SQL QUERY =====
 QUERY = """
@@ -185,25 +188,43 @@ def serialize_value(value):
     return value
 
 
-rows = [tuple(serialize_value(value) for value in row) for row in rows]
+def fit_to_ao(row_vals):
+    vals = [serialize_value(v) for v in row_vals[:MAX_COLS]]
+    if len(vals) < MAX_COLS:
+        vals.extend([""] * (MAX_COLS - len(vals)))
+    return vals
+
+
+payload = [fit_to_ao(headers)] + [fit_to_ao(r) for r in rows]
+total_rows = len(payload)
 
 # ===== CONNECT TO GOOGLE SHEET =====
-scopes = ["https://www.googleapis.com/auth/spreadsheets",
-          "https://www.googleapis.com/auth/drive"]
+scopes = [
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/drive",
+]
 creds = Credentials.from_service_account_file(KEY_FILE, scopes=scopes)
 client = gspread.authorize(creds)
 sheet = client.open_by_key(SHEET_ID).worksheet(OUTPUT_TAB)  # LiveBookings_RealTime_JOB
 
-# ===== WRITE TO SHEET =====
-sheet.clear()
-sheet.append_row(headers)
-sheet.append_rows(rows)
+# ===== CLEAR & WRITE ONLY A:AO (AP & AQ UNTOUCHED) =====
+if sheet.col_count < MAX_COLS + 2:  # ensure at least A..AQ exist
+    sheet.resize(rows=max(sheet.row_count, total_rows), cols=MAX_COLS + 2)
+elif sheet.row_count < total_rows:
+    sheet.resize(rows=total_rows, cols=sheet.col_count)
+
+clear_end_row = max(sheet.row_count, total_rows)
+sheet.batch_clear([f"A1:AO{clear_end_row}"])
+sheet.update(range_name=f"A1:AO{total_rows}", values=payload, value_input_option="USER_ENTERED")
 
 header_count = len(headers)
 row_count = len(rows)
 
+if header_count > MAX_COLS:
+    print(f"Warning: {header_count} columns returned; truncated to AO ({MAX_COLS} cols).")
+
 print(
-    f"Done! Data written to Google Sheet!\n"
+    f"Done! Data written to A1:AO{total_rows} (AP & AQ untouched).\n"
     f"Headers Count: {header_count}\n"
     f"Rows Count: {row_count}"
 )
