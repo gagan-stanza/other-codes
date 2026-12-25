@@ -2,8 +2,8 @@ name: Daily Python Cron Job
 
 on:
   schedule:
-    # IST times: 6am, 9am, 12pm, 3pm, 6pm, 9pm, and 12am
-    - cron: '30 0,3,6,9,12,15,18 * * *'
+    # 6am IST = 00:30 UTC
+    - cron: '30 0 * * *'
   workflow_dispatch:
 
 jobs:
@@ -48,5 +48,7 @@ jobs:
           TAB_NAME_E: ${{ secrets.TAB_NAME_E }} # CC_RealTime_JOB
           KEY_FILE: gagan-automation-key.json
         run: |
-          python LiveBookings_RealTime_JOB.py
-          python SCC_RealTime_JOB.py
+          # python Active_Residence_Live.py
+          # python ALL_Bookings_Live.py
+          # python Commercial_Card_Live.py
+          python Sales_Command_Center_Live.py
