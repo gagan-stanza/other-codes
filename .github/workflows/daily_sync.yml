@@ -34,6 +34,28 @@ jobs:
           GOOGLE_KEY_JSON: ${{ secrets.GOOGLE_KEY_JSON }}
         run: printf '%s' "$GOOGLE_KEY_JSON" > gagan-automation-key.json
 
+      - name: Connect to OpenVPN
+        env:
+          OPENVPN_CONFIG: ${{ secrets.OPENVPN_CONFIG }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openvpn
+          printf '%s' "$OPENVPN_CONFIG" > "$RUNNER_TEMP/client.ovpn"
+          chmod 600 "$RUNNER_TEMP/client.ovpn"
+          sudo openvpn --config "$RUNNER_TEMP/client.ovpn" --daemon --log "$RUNNER_TEMP/openvpn.log"
+
+          for attempt in {1..30}; do
+            if ip addr show tun0 >/dev/null 2>&1; then
+              echo "OpenVPN tunnel is ready."
+              exit 0
+            fi
+            sleep 1
+          done
+
+          echo "OpenVPN tunnel did not start."
+          cat "$RUNNER_TEMP/openvpn.log"
+          exit 1
+
       - name: Run Google Sheet refresh scripts
         env:
           RS_HOST: ${{ secrets.RS_HOST }}
@@ -49,6 +71,6 @@ jobs:
           KEY_FILE: gagan-automation-key.json
         run: |
           # python ResidenceList_RealTime_JOB.py
-          python LiveBookings_RealTime_JOB.py
-          python CC_RealTime_JOB.py
+          # python LiveBookings_RealTime_JOB.py
+          # python CC_RealTime_JOB.py
           python SCC_RealTime_JOB.py
