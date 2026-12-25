@@ -48,5 +48,5 @@ jobs:
           TAB_NAME_E: ${{ secrets.TAB_NAME_E }} # CC_RealTime_JOB
           KEY_FILE: gagan-automation-key.json
         run: |
-          python ALL_Bookings_Live.py
-          python Sales_Command_Center_Live.py
+          python LiveBookings_RealTime_JOB.py
+          python SCC_RealTime_JOB.py
