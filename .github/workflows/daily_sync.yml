@@ -2,8 +2,11 @@ name: Daily Python Cron Job
 
 on:
   schedule:
-    # 6am IST = 00:30 UTC
-    - cron: '30 0 * * *'
+    # IST schedule converted to UTC
+    - cron: '30 23 * * *'                 # 5am IST
+    - cron: '30 0,6,9,12,15 * * *'        # 6am, 12pm, 3pm, 6pm, 9pm IST
+    - cron: '30 1 * * *'                  # 7am IST
+    - cron: '45 0,6,9,12,15 * * *'        # 6:15am, 12:15pm, 3:15pm, 6:15pm, 9:15pm IST
   workflow_dispatch:
 
 jobs:
@@ -58,6 +61,7 @@ jobs:
 
       - name: Run Google Sheet refresh scripts
         env:
+          SCHEDULE: ${{ github.event.schedule }}
           RS_HOST: ${{ secrets.RS_HOST }}
           RS_PORT: ${{ secrets.RS_PORT }}
           RS_DBNAME: ${{ secrets.RS_DBNAME }}
@@ -70,7 +74,27 @@ jobs:
           TAB_NAME_E: ${{ secrets.TAB_NAME_E }} # CC_RealTime_JOB
           KEY_FILE: gagan-automation-key.json
         run: |
-          # python ResidenceList_RealTime_JOB.py
-          # python LiveBookings_RealTime_JOB.py
-          # python CC_RealTime_JOB.py
-          python SCC_RealTime_JOB.py
+          case "$SCHEDULE" in
+            "30 23 * * *")
+              python ResidenceList_RealTime_JOB.py
+              ;;
+            "30 0,6,9,12,15 * * *")
+              python LiveBookings_RealTime_JOB.py
+              ;;
+            "30 1 * * *")
+              python CC_RealTime_JOB.py
+              ;;
+            "45 0,6,9,12,15 * * *")
+              python SCC_RealTime_JOB.py
+              ;;
+            "")
+              python ResidenceList_RealTime_JOB.py
+              python LiveBookings_RealTime_JOB.py
+              python CC_RealTime_JOB.py
+              python SCC_RealTime_JOB.py
+              ;;
+            *)
+              echo "Unknown schedule: $SCHEDULE"
+              exit 1
+              ;;
+          esac
