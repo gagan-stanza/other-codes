@@ -1,16 +1,17 @@
-name: Daily Redshift to Google Sheets
+name: Daily Python Cron Job
 
 on:
   schedule:
-    - cron: '30 23 * * *'  # Runs daily at 5:00 AM IST (11:30PM UTC)
-  workflow_dispatch:        # Allows manual trigger from GitHub
+    # IST times: 6am, 9am, 12pm, 3pm, 6pm, 9pm, and 12am
+    - cron: '30 0,3,6,9,12,15,18 * * *'
+  workflow_dispatch:
 
 jobs:
-  run-script:
+  refresh-google-sheets:
     runs-on: ubuntu-24.04
 
     permissions:
-      contents: write
+      contents: read
 
     env:
       ACTIONS_RUNNER_FORCE_NODE24: "true"
@@ -26,12 +27,14 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install psycopg2-binary gspread google-auth python-dotenv apscheduler
+          pip install psycopg2-binary gspread google-auth python-dotenv
 
       - name: Create Google key file
-        run: echo '${{ secrets.GOOGLE_KEY_JSON }}' > gagan-automation-key.json
+        env:
+          GOOGLE_KEY_JSON: ${{ secrets.GOOGLE_KEY_JSON }}
+        run: printf '%s' "$GOOGLE_KEY_JSON" > gagan-automation-key.json
 
-      - name: Run scripts
+      - name: Run Google Sheet refresh scripts
         env:
           RS_HOST: ${{ secrets.RS_HOST }}
           RS_PORT: ${{ secrets.RS_PORT }}
@@ -42,16 +45,10 @@ jobs:
           TAB_NAME_A: ${{ secrets.TAB_NAME_A }} # SCC_RealTime_JOB
           TAB_NAME_B: ${{ secrets.TAB_NAME_B }} # ResidenceList_RealTime_JOB
           TAB_NAME_C: ${{ secrets.TAB_NAME_C }} # LiveBookings_RealTime_JOB
-          TAB_NAME_D: ${{ secrets.TAB_NAME_D }} # ResidenceList_VIEW_MIRROR
+          TAB_NAME_E: ${{ secrets.TAB_NAME_E }} # CC_RealTime_JOB
           KEY_FILE: gagan-automation-key.json
         run: |
-          python SCC_Data.py
-          python Live_Bookings.py
-          python gsheet_to_webpage.py
-
-      - name: Commit and push updated data.json
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add data.json
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Auto-update data.json via GitHub Action" && git push)
+          python Active_Residence_Live.py
+          python ALL_Bookings_Live.py
+          python Commercial_Card_Live.py
+          python Sales_Command_Center_Live.py
