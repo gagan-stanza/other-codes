@@ -20,17 +20,26 @@ KEY_FILE = os.getenv("KEY_FILE")
 OUTPUT_TAB = os.getenv("TAB_NAME_E") or "CC_RealTime_JOB"
 
 QUERY = """
-SELECT
-    id,
-    rulename,
-    updatedat,
-    COALESCE(JSON_SERIALIZE(whenoutputs), whenoutputs::text) AS whenoutputs_json
-FROM bifrost.rule_expression
-WHERE ruleentitytype IS NOT NULL
-  AND ruleentitytype."label"::text = 'Commercial Card Config'
-  AND rulename IS NOT NULL
-  AND TRIM(rulename) <> ''
-  AND whenoutputs IS NOT NULL
+WITH ranked_rules AS (
+    SELECT
+        id,
+        rulename,
+        updatedat,
+        COALESCE(JSON_SERIALIZE(whenoutputs), whenoutputs::text) AS whenoutputs_json,
+        ROW_NUMBER() OVER (
+            PARTITION BY id
+            ORDER BY updatedat DESC NULLS LAST
+        ) AS rn
+    FROM bifrost.rule_expression
+    WHERE ruleentitytype IS NOT NULL
+      AND ruleentitytype."label"::text = 'Commercial Card Config'
+      AND rulename IS NOT NULL
+      AND TRIM(rulename) <> ''
+      AND whenoutputs IS NOT NULL
+)
+SELECT id, rulename, updatedat, whenoutputs_json
+FROM ranked_rules
+WHERE rn = 1
 ORDER BY updatedat DESC NULLS LAST;
 """
 
@@ -163,22 +172,24 @@ try:
 finally:
     conn.close()
 
-# Keep latest updatedat per distinct rulename (rows ordered by updatedat DESC)
-seen_names = set()
+# Keep only one export row for each latest rule_id record.
+seen_rule_ids = set()
 export_rows = []
 
 for rule_id, rulename, updatedat, whenoutputs_json in rows:
     clean_name = str(rulename).strip()
-    if clean_name in seen_names:
+    rule_id_key = str(rule_id)
+    if rule_id_key in seen_rule_ids:
         continue
-    seen_names.add(clean_name)
+    seen_rule_ids.add(rule_id_key)
 
     splits = get_allowed_freq_splits(whenoutputs_json)
-    for split in splits:
+    if splits:
+        split = splits[0]
         export_rows.append([
             clean_name,
             format_cell(updatedat),
-            str(rule_id),
+            rule_id_key,
             split["whenRuleName"],
             split["allowedFrequency"],
             split["upfrontComponent"],
